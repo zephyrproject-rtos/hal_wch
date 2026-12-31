@@ -84,7 +84,7 @@
 #define FUNCONF_DEBUGPRINTF_TIMEOUT 0x100000 // Arbitrary time units, this is around 200ms.
 #define FUNCONF_ENABLE_HPE 1            // Enable hardware interrupt stack.  Very good on QingKeV4, i.e. x035, v10x, v20x, v30x, but questionable on 003. 
                                         // If you are using that, consider using INTERRUPT_DECORATOR as an attribute to your interrupt handlers.
-#define FUNCONF_USE_5V_VDD 0            // Enable this if you plan to use your part at 5V - affects USB and PD configration on the x035.
+#define FUNCONF_USE_5V_VDD 0            // V103: enable this to run at 5V - x035: autodetected
 #define FUNCONF_DEBUG_HARDFAULT    1    // Log fatal errors with "printf"
 #define FUNCONF_ISR_IN_RAM 0            // Put the interrupt vector in RAM.
 #define FUNCONF_SUPPORT_CONSTRUCTORS 0	// Call functions with __attribute__((constructor)) in SystemInit()
@@ -93,7 +93,7 @@
 */
 
 // Sanity check for when porting old code.
-#if defined(CH32V10x) || defined(CH32V20x) || defined(CH32V30x) || defined(CH32X03x) || defined(CH32L103)  || defined(CH32H41x)
+#if defined(CH32V10x) || defined(CH32V20x) || defined(CH32V30x) || defined(CH32X03x) || defined(CH32L103)  || defined(CH32H41x) || defined(CH32V4x7)
 	#if defined(CH32V003)
 		#error Cannot define CH32V003 and another arch.
 	#endif
@@ -176,6 +176,8 @@
 		#define HSE_VALUE				  (32000000)
 	#elif defined(CH32H41x)
 		#define HSE_VALUE				  (25000000)
+	#elif defined(CH32V4x7)
+		#define HSE_VALUE				  (25000000)
 	#endif
 #endif
 
@@ -193,6 +195,8 @@
 		#define HSI_VALUE					(8000000)
 	#elif defined(CH32H41x)
 		#define HSI_VALUE					(25000000)
+	#elif defined(CH32V4x7)
+		#define HSI_VALUE					(20000000)
 	#endif
 #endif
 
@@ -217,6 +221,8 @@
 			#define FUNCONF_PLL_MULTIPLIER 18	// Default: 8 * 18 = 144 MHz
 		#elif defined(CH32H41x)
 			#define FUNCONF_PLL_MULTIPLIER 16	// Default: 25 * 16 = 400 MHz
+		#elif defined(CH32V4x7)
+			#define FUNCONF_PLL_MULTIPLIER 16	// Default: 25 * 16 = 400 MHz SYSCLK, HCLK = SYSCLK / 2 = 200 MHz
 		#else // CH32V003
 			#define FUNCONF_PLL_MULTIPLIER 2	// Default: 24 * 2 = 48 MHz
 		#endif
@@ -243,6 +249,21 @@
 				#define FUNCONF_SYSTEM_CORE_CLOCK ((HSI_VALUE)*(FUNCONF_PLL_MULTIPLIER))
 			#elif defined(FUNCONF_USE_HSE) && FUNCONF_USE_HSE
 				#define FUNCONF_SYSTEM_CORE_CLOCK ((HSE_VALUE)*(FUNCONF_PLL_MULTIPLIER))
+			#endif
+		#endif
+	#elif defined(CH32V4x7)
+		// The PLL feeds SYSCLK, and HCLK = SYSCLK / 2 when the PLL is used.  Without the PLL HCLK = SYSCLK.
+		#if defined(FUNCONF_USE_PLL) && FUNCONF_USE_PLL
+			#if defined(FUNCONF_USE_HSI) && FUNCONF_USE_HSI
+				#define FUNCONF_SYSTEM_CORE_CLOCK ((HSI_VALUE)*(FUNCONF_PLL_MULTIPLIER)/2)
+			#elif defined(FUNCONF_USE_HSE) && FUNCONF_USE_HSE
+				#define FUNCONF_SYSTEM_CORE_CLOCK ((HSE_VALUE)*(FUNCONF_PLL_MULTIPLIER)/2)
+			#endif
+		#else
+			#if defined(FUNCONF_USE_HSI) && FUNCONF_USE_HSI
+				#define FUNCONF_SYSTEM_CORE_CLOCK (HSI_VALUE)
+			#elif defined(FUNCONF_USE_HSE) && FUNCONF_USE_HSE
+				#define FUNCONF_SYSTEM_CORE_CLOCK (HSE_VALUE)
 			#endif
 		#endif
 	#elif defined(FUNCONF_USE_HSI) && FUNCONF_USE_HSI
@@ -428,6 +449,8 @@ typedef enum {RESET = 0, SET = !RESET} FlagStatus, ITStatus;
 	#include "ch5xxhw.h"
 #elif defined( CH32H41x )
 	#include "ch32h41xhw.h"
+#elif defined( CH32V4x7 )
+	#include "ch32v4x7hw.h"
 #endif
 
 #if defined(__riscv) || defined(__riscv__) || defined( CH32V003FUN_BASE )
@@ -931,19 +954,19 @@ RV_STATIC_INLINE void funPinMode(u32 pin, GPIOModeTypeDef mode)
 {
 	switch(mode) {
 	case GPIO_ModeIN_Floating:
+		*(&R32_PA_DIR + OFFSET_FOR_GPIOB(pin))    &= ~(1<<(pin & ~PB));
 		*(&R32_PA_PD_DRV + OFFSET_FOR_GPIOB(pin)) &= ~(1<<(pin & ~PB));
 		*(&R32_PA_PU + OFFSET_FOR_GPIOB(pin))     &= ~(1<<(pin & ~PB));
-		*(&R32_PA_DIR + OFFSET_FOR_GPIOB(pin))    &= ~(1<<(pin & ~PB));
 		break;
 	case GPIO_ModeIN_PU:
+		*(&R32_PA_DIR + OFFSET_FOR_GPIOB(pin))    &= ~(1<<(pin & ~PB));
 		*(&R32_PA_PD_DRV + OFFSET_FOR_GPIOB(pin)) &= ~(1<<(pin & ~PB));
 		*(&R32_PA_PU + OFFSET_FOR_GPIOB(pin))     |=  (1<<(pin & ~PB));
-		*(&R32_PA_DIR + OFFSET_FOR_GPIOB(pin))    &= ~(1<<(pin & ~PB));
 		break;
 	case GPIO_ModeIN_PD:
+		*(&R32_PA_DIR + OFFSET_FOR_GPIOB(pin))    &= ~(1<<(pin & ~PB));
 		*(&R32_PA_PD_DRV + OFFSET_FOR_GPIOB(pin)) |=  (1<<(pin & ~PB));
 		*(&R32_PA_PU + OFFSET_FOR_GPIOB(pin))     &= ~(1<<(pin & ~PB));
-		*(&R32_PA_DIR + OFFSET_FOR_GPIOB(pin))    &= ~(1<<(pin & ~PB));
 		break;
 	case GPIO_ModeOut_PP_5mA:
 		*(&R32_PA_PD_DRV + OFFSET_FOR_GPIOB(pin)) &= ~(1<<(pin & ~PB));
@@ -970,7 +993,7 @@ RV_STATIC_INLINE void funPinMode(u32 pin, GPIOModeTypeDef mode)
 #if defined(CH32X03x)
 #define funGpioInitAll() do{ RCC->APB2PCENR |= ( RCC_APB2Periph_AFIO | RCC_APB2Periph_GPIOA | RCC_APB2Periph_GPIOB | RCC_APB2Periph_GPIOC ); }while(0)
 #define funPinMode( pin, mode ) do{ *((&GpioOf(pin)->CFGLR)+((pin&0x8)>>3)) = ( (*((&GpioOf(pin)->CFGLR)+((pin&0x8)>>3))) & (~(0xf<<(4*((pin)&0x7))))) | ((mode)<<(4*((pin)&0x7))); }while(0)
-#elif defined(CH32V10x) || defined(CH32V20x) || defined(CH32V30x) || defined(CH32L103)
+#elif defined(CH32V10x) || defined(CH32V20x) || defined(CH32V30x) || defined(CH32L103) || defined(CH32V4x7)
 #define funGpioInitAll() do{ RCC->APB2PCENR |= ( RCC_APB2Periph_AFIO | RCC_APB2Periph_GPIOA | RCC_APB2Periph_GPIOB | RCC_APB2Periph_GPIOC | RCC_APB2Periph_GPIOD | RCC_APB2Periph_GPIOE ); }while(0)
 #define funPinMode( pin, mode ) do{ *((&GpioOf(pin)->CFGLR)+((pin&0x8)>>3)) = ( (*((&GpioOf(pin)->CFGLR)+((pin&0x8)>>3))) & (~(0xf<<(4*((pin)&0x7))))) | ((mode)<<(4*((pin)&0x7))); }while(0)
 #define funGpioInitB() do{ RCC->APB2PCENR |= ( RCC_APB2Periph_AFIO | RCC_APB2Periph_GPIOB ); }while(0)
@@ -991,13 +1014,15 @@ RV_STATIC_INLINE void funPinAF(u32 pin, u32 af)
 }
 
 #else
-#define funGpioInitAll() do{ RCC->APB2PCENR |= ( RCC_APB2Periph_AFIO | RCC_APB2Periph_GPIOA | RCC_APB2Periph_GPIOC | RCC_APB2Periph_GPIOD ); }while(0)
+#define funGpioInitAll() do{ RCC->APB2PCENR |= ( RCC_APB2Periph_AFIO | RCC_APB2Periph_GPIOA | RCC_APB2Periph_GPIOB | RCC_APB2Periph_GPIOC | RCC_APB2Periph_GPIOD ); }while(0)
 #define funPinMode( pin, mode ) do{ GpioOf(pin)->CFGLR = (GpioOf(pin)->CFGLR & (~(0xf<<(4*((pin)&0xf))))) | ((mode)<<(4*((pin)&0xf))); }while(0)
 #endif
 
 #define funGpioInitA() do{ RCC->APB2PCENR |= ( RCC_APB2Periph_AFIO | RCC_APB2Periph_GPIOA ); }while(0)
+#define funGpioInitB() do{ RCC->APB2PCENR |= ( RCC_APB2Periph_AFIO | RCC_APB2Periph_GPIOB ); }while(0)
 #define funGpioInitC() do{ RCC->APB2PCENR |= ( RCC_APB2Periph_AFIO | RCC_APB2Periph_GPIOC ); }while(0)
 #define funGpioInitD() do{ RCC->APB2PCENR |= ( RCC_APB2Periph_AFIO | RCC_APB2Periph_GPIOD ); }while(0)
+#define funGpioInitE() do{ RCC->APB2PCENR |= ( RCC_APB2Periph_AFIO | RCC_APB2Periph_GPIOE ); }while(0)
 #define funDigitalRead( pin ) ((int)((GpioOf(pin)->INDR >> ((pin)&0xf)) & 1))
 #endif
 
@@ -1067,7 +1092,7 @@ static inline void Delay_Tiny( int n ) {
 	asm volatile( "\
 		1: \
 		c.addi %[n], -1\n\
-		c.bnez %[n], 1b" : [n]"+r"(n) );
+		c.bnez %[n], 1b" : [n]"+cr"(n) );
 }
 
 #endif
